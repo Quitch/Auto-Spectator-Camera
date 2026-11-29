@@ -1050,6 +1050,10 @@
       }
       var anchors = shot.anchors;
       worldView.getUnitState(anchors).then(function (states) {
+        if (_.isEmpty(shot.anchors)) {
+          done(true);
+          return;
+        }
         var alive = [];
         _.forEach(states, function (state, index) {
           if (state && state.pos) {
@@ -1090,6 +1094,7 @@
         direct(function () {
           api.camera.track(false);
         });
+        aimed = [0, 0, 0];
       }
       followed = null;
     };
@@ -1193,9 +1198,13 @@
           "critical",
         ])
       );
-      if (_.isEmpty(current.anchors)) {
+      if (
+        _.isEmpty(current.anchors) &&
+        (followed || !_.isEmpty(current.core))
+      ) {
         current.core = [];
         disengage();
+        lastFollow = 0;
       }
       if (shot.label !== current.label) {
         current.label = shot.label;
