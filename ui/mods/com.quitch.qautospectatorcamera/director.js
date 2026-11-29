@@ -1414,7 +1414,7 @@
           return (
             !sameSubject(shot, current) &&
             !(cut && sameSubject(shot, cut)) &&
-            !(deckSkip[emptyKey(shot)] > now)
+            (deckSkip[emptyKey(shot)] || 0) <= now
           );
         }),
         "rank"
