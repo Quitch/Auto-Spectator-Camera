@@ -378,6 +378,7 @@
         case WATCH.death:
         case WATCH.alliedDeath:
         case WATCH.targetDestroyed:
+          shot.anchors = [];
           shot.score = commander ? 170 : info.titan ? 130 : 60;
           shot.critical = commander;
           shot.ttl = commander ? 12000 : 8000;
