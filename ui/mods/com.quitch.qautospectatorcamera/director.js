@@ -2,6 +2,7 @@
   try {
     var STORAGE_KEY = "com.quitch.qautospectatorcamera.enabled";
     var LOG_KEY = "com.quitch.qautospectatorcamera.log";
+    var PIP_KEY = "com.quitch.qautospectatorcamera.pip";
     var SCAN_LOG_MS = 30000;
     var NEARBY_DISTANCE = 320;
 
@@ -48,6 +49,12 @@
     var ANCHOR_PAD = 40;
     var MAX_TRACK_RADIUS = 240;
     var CUE_TIMEOUT_MS = 3000;
+    var PIP_SETTLE_MS = 500;
+    var PIP_SLACK = 15;
+    var PIP_ZOOM_OUT = 3;
+    var PIP_TRACK_MS = 400;
+    var PIP_DWELL_MS = 10000;
+    var PIP_SWITCH_RATIO = 1.5;
     var EMPTY_MS = 4000;
     var ZOOM_SETTLE_MS = 600;
     var ZOOM_CHECK_MS = 300;
@@ -116,6 +123,16 @@
     var followed = null;
     var engaged = false;
     var cueing = 0;
+    var pipEnabled = ko.observable(localStorage.getItem(PIP_KEY) === "true");
+    var pipOpenedAt = 0;
+    var pipFramed = null;
+    var pipArmed = false;
+    var pipOpened = false;
+    var deck = null;
+    var deckSince = 0;
+    var deckAimed = [0, 0, 0];
+    var deckCueing = 0;
+    var lastDeckTrack = 0;
     var aimed = [0, 0, 0];
     var empty = {};
     var lastTick = Date.now();
@@ -1204,9 +1221,180 @@
       }
     };
 
+    // Picture in picture
+
+    var pip = function () {
+      return model.pips[0];
+    };
+
+    var pipUnclaimed = function () {
+      return !model.pipMirrorMode() && !model.pipAlertMode();
+    };
+
+    var pipFree = function () {
+      return pipEnabled() && model.pips.length > 0 && pipUnclaimed();
+    };
+
+    var pipOn = function () {
+      return pipFree() && model.showPips();
+    };
+
+    var openPip = function () {
+      if (!pipFree()) {
+        return;
+      }
+      pipArmed = true;
+      if (!model.showPips()) {
+        model.showPips(true);
+        pipOpened = true;
+        pipOpenedAt = Date.now();
+        pipFramed = null;
+      }
+    };
+
+    var closePip = function () {
+      deck = null;
+      pipArmed = false;
+      pipFramed = null;
+      if (pipOpened && pipUnclaimed()) {
+        model.showPips(false);
+      }
+      pipOpened = false;
+    };
+
+    var inPip = function (action) {
+      var focused = api.Holodeck.focused;
+      pip().focus();
+      directing = true;
+      try {
+        action();
+      } finally {
+        directing = false;
+      }
+      if (focused && focused !== pip()) {
+        focused.focus();
+      }
+    };
+
+    var aimPip = function (shot, cut) {
+      var orbit = inOrbit(shot);
+      var reframe = !orbit && pipFramed !== shot.planet;
+      var zoom = "current";
+      if (orbit) {
+        zoom = "orbital";
+      } else if (reframe) {
+        zoom = "air";
+      }
+      var target = {
+        planet_id: shot.planet,
+        location: {
+          x: shot.location[0],
+          y: shot.location[1],
+          z: shot.location[2],
+        },
+        zoom: zoom,
+      };
+      inPip(function () {
+        api.camera.lookAt(target, !cut);
+        if (reframe) {
+          api.camera.zoom(-PIP_ZOOM_OUT);
+        }
+      });
+      pipFramed = orbit ? null : shot.planet;
+      deckAimed = shot.location;
+    };
+
+    var cueDeck = function (shot, now) {
+      deckCueing = now;
+      locate(shot, function (found) {
+        deckCueing = 0;
+        if (!found) {
+          empty[emptyKey(shot)] = Date.now() + EMPTY_MS;
+          return;
+        }
+        if (!pipOn() || !active()) {
+          return;
+        }
+        deck = shot;
+        deckSince = Date.now();
+        lastDeckTrack = deckSince;
+        aimPip(shot, true);
+        record({
+          event: "pip",
+          kind: shot.key.split(":")[0],
+          label: shot.label,
+          value: Math.round(shot.value),
+        });
+      });
+    };
+
+    var trackDeck = function (now) {
+      var shot = deck;
+      lastDeckTrack = now;
+      locate(shot, function (found) {
+        if (shot !== deck) {
+          return;
+        }
+        if (!found) {
+          deck = null;
+        } else if (distance(shot.location, deckAimed) > PIP_SLACK) {
+          aimPip(shot, false);
+        }
+      });
+    };
+
+    var updateDeck = function (ranked, now) {
+      if (
+        !pipOn() ||
+        now - pipOpenedAt < PIP_SETTLE_MS ||
+        now - deckCueing < CUE_TIMEOUT_MS
+      ) {
+        return;
+      }
+      var others = _.filter(ranked, function (shot) {
+        return !sameSubject(shot, current);
+      });
+      var top = others[0];
+      var same =
+        deck &&
+        _.find(others, function (shot) {
+          return sameSubject(shot, deck);
+        });
+      if (!same) {
+        deck = null;
+        if (top) {
+          cueDeck(top, now);
+        }
+        return;
+      }
+      _.assign(
+        deck,
+        _.pick(same, [
+          "key",
+          "battle",
+          "anchors",
+          "origin",
+          "floor",
+          "value",
+          "critical",
+          "label",
+        ])
+      );
+      if (
+        top !== same &&
+        now - deckSince >= PIP_DWELL_MS &&
+        top.value > same.value * PIP_SWITCH_RATIO
+      ) {
+        cueDeck(top, now);
+      } else if (now - lastDeckTrack >= PIP_TRACK_MS) {
+        trackDeck(now);
+      }
+    };
+
     var release = function (reason) {
       record({ event: "release", reason: reason, left: leave(Date.now()) });
       disengage();
+      closePip();
       current = null;
       cameraToken += 1;
       framedWidth = 0;
@@ -1265,6 +1453,10 @@
       if (now - lastTrack >= TRACK_MS) {
         track(now);
       }
+      if (!pipArmed) {
+        openPip();
+      }
+      updateDeck(ranked, now);
       if (!best) {
         return;
       }
@@ -1308,6 +1500,7 @@
         available: model.isSpectator() && !model.gameOver(),
         enabled: enabled(),
         subject: subject(),
+        pip: pipEnabled(),
       };
     });
     state.subscribe(function (value) {
@@ -1323,6 +1516,11 @@
       enabled(!enabled());
       localStorage.setItem(STORAGE_KEY, enabled() ? "true" : "false");
       holdUntil = 0;
+    };
+    handlers["autocam.pip"] = function () {
+      pipEnabled(!pipEnabled());
+      localStorage.setItem(PIP_KEY, pipEnabled() ? "true" : "false");
+      closePip();
     };
     handlers["autocam.events"] = function (payload) {
       if (!active()) {
