@@ -38,7 +38,7 @@ localStorage.setItem("com.quitch.qautospectatorcamera.log", "true");
 The client log (`log/PA-<date>.txt`) then gets one line per event, each starting `Auto Spectator Camera: ` followed by JSON. Every line carries `sim` (game time in seconds) and `speed` (sim speed).
 
 - **`shot`:** the camera chose a new subject. `kind`, `label`, `value`, `planet`, `radius`, and `orbit` describe it. `left` describes the shot it replaced: its `kind`, `seconds` on screen, and what share of all damage dealt during it was in frame (`seen`) or within 320 m of the target (`nearby`), in percent, whether its units had all died (`lost`), and whether the game's unit tracking was used (`engine`).
-- **`pip`:** the picture-in-picture view chose a new subject.
+- **`pip`:** the picture-in-picture view chose a new subject. `kind`, `label`, and `value` describe it.
 - **`release`:** the camera was handed back (manual control, game over, or turned off).
 - **`zoom`:** the framing finished. `fit` is false when the wanted width was not reached, and `changed` is true when the zoom had to move.
 - **`scan`:** every 30 seconds, how long a unit scan took (`ms`), how many units it listed, and how many it queried.
