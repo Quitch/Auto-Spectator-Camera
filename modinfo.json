@@ -1,0 +1,23 @@
+{
+  "context": "client",
+  "identifier": "com.quitch.qautospectatorcamera-dev",
+  "display_name": "Auto Spectator Camera DEV",
+  "description": "Moves the spectator camera to the most interesting thing happening in the game.",
+  "author": "Quitch",
+  "version": "0.1.0",
+  "build": "124743",
+  "date": "2026-11-29",
+  "signature": " ",
+  "category": ["ui", "classic", "titans"],
+  "priority": 100,
+  "scenes": {
+    "live_game": ["coui://ui/mods/com.quitch.qautospectatorcamera/director.js"],
+    "live_game_unit_alert": [
+      "coui://ui/mods/com.quitch.qautospectatorcamera/collector.js"
+    ],
+    "live_game_options_bar": [
+      "coui://ui/mods/com.quitch.qautospectatorcamera/toggle.css",
+      "coui://ui/mods/com.quitch.qautospectatorcamera/toggle.js"
+    ]
+  }
+}

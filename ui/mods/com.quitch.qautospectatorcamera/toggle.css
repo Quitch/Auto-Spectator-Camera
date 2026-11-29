@@ -1,0 +1,14 @@
+.autocam_button svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: #8c8c8c;
+}
+
+.autocam_button.autocam_on svg {
+  fill: #00b3ff;
+}
+
+.autocam_button + .tooltip .tooltip-inner {
+  white-space: normal;
+}
