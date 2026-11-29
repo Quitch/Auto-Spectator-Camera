@@ -776,9 +776,10 @@
 
     var candidates = function (now) {
       var live = [];
+      var worlds = _.map(planets(), "id");
       _.forEach(shots, function (shot, key) {
         var age = now - shot.time;
-        if (age > shot.ttl) {
+        if (age > shot.ttl || !_.includes(worlds, shot.planet)) {
           delete shots[key];
           return;
         }
@@ -1192,6 +1193,10 @@
           "critical",
         ])
       );
+      if (_.isEmpty(current.anchors)) {
+        current.core = [];
+        disengage();
+      }
       if (shot.label !== current.label) {
         current.label = shot.label;
         subject(shot.label);
