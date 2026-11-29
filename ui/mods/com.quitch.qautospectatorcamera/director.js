@@ -129,6 +129,7 @@
     var pipHoldUntil = 0;
     var deckToken = 0;
     var deckPending = null;
+    var deckSkip = {};
     var pipArmed = false;
     var pipOpened = false;
     var deck = null;
@@ -830,14 +831,20 @@
         });
         if (!host) {
           shot.bonus = 0;
+          shot.rankBonus = 0;
           shot.reach = shot.radius * MERGE_GROW_LIMIT;
           merged.push(shot);
           return;
         }
         var bonus = Math.min(MERGE_CAP - host.bonus, shot.value * MERGE_SHARE);
+        var rankBonus = Math.min(
+          MERGE_CAP - host.rankBonus,
+          shot.rank * MERGE_SHARE
+        );
         host.bonus += bonus;
         host.value += bonus;
-        host.rank += bonus;
+        host.rankBonus += rankBonus;
+        host.rank += rankBonus;
         if (shot.value >= host.value * MERGE_GROW_SHARE) {
           host.radius = clamp(
             distance(host.location, shot.location) + shot.radius * 0.5,
@@ -1261,12 +1268,16 @@
       }
     };
 
-    var dropDeck = function () {
-      deck = null;
+    var cancelCue = function () {
       deckPending = null;
-      pipFramed = null;
       deckCueing = 0;
       deckToken += 1;
+    };
+
+    var dropDeck = function () {
+      cancelCue();
+      deck = null;
+      pipFramed = null;
     };
 
     var pipManual = function () {
@@ -1334,6 +1345,7 @@
       deckToken += 1;
       deckPending = shot;
       var token = deckToken;
+      var key = emptyKey(shot);
       locate(shot, function (found) {
         if (token !== deckToken) {
           return;
@@ -1344,13 +1356,11 @@
           empty[emptyKey(shot)] = Date.now() + EMPTY_MS;
           return;
         }
-        if (
-          !pipOn() ||
-          !active() ||
-          !current ||
-          Date.now() < holdUntil ||
-          sameSubject(shot, current)
-        ) {
+        if (!pipOn() || !active() || !current || Date.now() < holdUntil) {
+          return;
+        }
+        if (sameSubject(shot, current)) {
+          deckSkip[key] = Date.now() + EMPTY_MS;
           return;
         }
         deck = shot;
@@ -1382,10 +1392,16 @@
     };
 
     var updateDeck = function (ranked, now, cut) {
-      if (!pipOn() || (cut && deckPending && sameSubject(deckPending, cut))) {
+      if (!pipOn()) {
         dropDeck();
         return;
       }
+      if (cut && deckPending && sameSubject(deckPending, cut)) {
+        cancelCue();
+      }
+      deckSkip = _.omit(deckSkip, function (until) {
+        return until <= now;
+      });
       if (
         now < pipHoldUntil ||
         now - pipOpenedAt < PIP_SETTLE_MS ||
@@ -1396,7 +1412,9 @@
       var others = _.sortBy(
         _.filter(ranked, function (shot) {
           return (
-            !sameSubject(shot, current) && !(cut && sameSubject(shot, cut))
+            !sameSubject(shot, current) &&
+            !(cut && sameSubject(shot, cut)) &&
+            !(deckSkip[emptyKey(shot)] > now)
           );
         }),
         "rank"
