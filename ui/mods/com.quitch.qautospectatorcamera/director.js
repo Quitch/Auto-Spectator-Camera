@@ -1098,7 +1098,11 @@
 
     var engage = function (shot, now) {
       nextEngage = now + ENGAGE_MS;
-      if (_.isEmpty(shot.core) || inOrbit(shot) || model.hasSelection()) {
+      if (_.isEmpty(shot.core) || inOrbit(shot)) {
+        return;
+      }
+      if (model.hasSelection()) {
+        disengage();
         return;
       }
       var anchors = shot.core;
