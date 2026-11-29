@@ -8,6 +8,12 @@ The mod is active whenever you spectate. A camera button in the options bar (bot
 
 Click, scroll, or press a key in the game view to take the camera yourself. The mod waits 20 seconds after your last input, then resumes.
 
+## Picture in picture
+
+A second button in the options bar makes the mod use the picture-in-picture view. When it is on, that view shows the best subject that the main view is not showing, about 250 m across. It is off to start with, and the choice is remembered.
+
+The mod leaves the picture-in-picture view alone while the game's own mirror or alert mode is using it.
+
 ## What it watches
 
 Each candidate shot gets a score. The camera stays on a shot for at least 6 seconds, moves when something scores clearly higher, and moves on after 22 seconds if anything comparable is available. Each shot is tied to the units it shows, and is dropped when none are left alive. The camera follows them with the game's own unit tracking when it can, and otherwise re-centres on them every second. Subjects in orbit are shown from orbital zoom.
@@ -32,6 +38,7 @@ localStorage.setItem("com.quitch.qautospectatorcamera.log", "true");
 The client log (`log/PA-<date>.txt`) then gets one line per event, each starting `Auto Spectator Camera: ` followed by JSON. Every line carries `sim` (game time in seconds) and `speed` (sim speed).
 
 - **`shot`:** the camera chose a new subject. `kind`, `label`, `value`, `planet`, `radius`, and `orbit` describe it. `left` describes the shot it replaced: its `kind`, `seconds` on screen, and what share of all damage dealt during it was in frame (`seen`) or within 320 m of the target (`nearby`), in percent, whether its units had all died (`lost`), and whether the game's unit tracking was used (`engine`).
+- **`pip`:** the picture-in-picture view chose a new subject.
 - **`release`:** the camera was handed back (manual control, game over, or turned off).
 - **`zoom`:** the framing finished. `fit` is false when the wanted width was not reached, and `changed` is true when the zoom had to move.
 - **`scan`:** every 30 seconds, how long a unit scan took (`ms`), how many units it listed, and how many it queried.
