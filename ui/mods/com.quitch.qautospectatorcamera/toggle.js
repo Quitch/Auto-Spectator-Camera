@@ -21,7 +21,7 @@
       if (!model.autocamEnabled()) {
         return "Auto Camera: Off";
       }
-      return "Auto Camera: " + (state().subject || "On");
+      return "Auto Camera: " + _.escape(state().subject || "On");
     });
     model.autocamToggle = function () {
       api.Panel.message(api.Panel.parentId, "autocam.toggle");
