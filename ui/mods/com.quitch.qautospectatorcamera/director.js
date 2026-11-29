@@ -128,6 +128,7 @@
     var pipFramed = null;
     var pipHoldUntil = 0;
     var deckToken = 0;
+    var deckPending = null;
     var pipArmed = false;
     var pipOpened = false;
     var deck = null;
@@ -815,7 +816,7 @@
         live.push(
           _.assign({}, shot, {
             value: value * planetFactor,
-            planetFactor: planetFactor,
+            rank: value,
             floor: shot.radius,
           })
         );
@@ -836,6 +837,7 @@
         var bonus = Math.min(MERGE_CAP - host.bonus, shot.value * MERGE_SHARE);
         host.bonus += bonus;
         host.value += bonus;
+        host.rank += bonus;
         if (shot.value >= host.value * MERGE_GROW_SHARE) {
           host.radius = clamp(
             distance(host.location, shot.location) + shot.radius * 0.5,
@@ -1261,6 +1263,7 @@
 
     var dropDeck = function () {
       deck = null;
+      deckPending = null;
       pipFramed = null;
       deckCueing = 0;
       deckToken += 1;
@@ -1268,6 +1271,7 @@
 
     var pipManual = function () {
       pipHoldUntil = Date.now() + MANUAL_HOLD_MS;
+      pipOpened = false;
       dropDeck();
     };
 
@@ -1313,6 +1317,9 @@
         zoom: zoom,
       };
       inPip(function () {
+        if (cut) {
+          api.camera.track(false);
+        }
         api.camera.lookAt(target, !cut);
         if (reframe) {
           api.camera.zoom(-PIP_ZOOM_OUT);
@@ -1325,17 +1332,25 @@
     var cueDeck = function (shot, now) {
       deckCueing = now;
       deckToken += 1;
+      deckPending = shot;
       var token = deckToken;
       locate(shot, function (found) {
         if (token !== deckToken) {
           return;
         }
         deckCueing = 0;
+        deckPending = null;
         if (!found) {
           empty[emptyKey(shot)] = Date.now() + EMPTY_MS;
           return;
         }
-        if (!pipOn() || !active() || !current || Date.now() < holdUntil) {
+        if (
+          !pipOn() ||
+          !active() ||
+          !current ||
+          Date.now() < holdUntil ||
+          sameSubject(shot, current)
+        ) {
           return;
         }
         deck = shot;
@@ -1346,7 +1361,7 @@
           event: "pip",
           kind: shot.key.split(":")[0],
           label: shot.label,
-          value: Math.round(shot.value),
+          value: Math.round(shot.rank),
         });
       });
     };
@@ -1366,12 +1381,8 @@
       });
     };
 
-    var weigh = function (shot) {
-      return shot.value / shot.planetFactor;
-    };
-
     var updateDeck = function (ranked, now, cut) {
-      if (!pipOn()) {
+      if (!pipOn() || (cut && deckPending && sameSubject(deckPending, cut))) {
         dropDeck();
         return;
       }
@@ -1388,7 +1399,7 @@
             !sameSubject(shot, current) && !(cut && sameSubject(shot, cut))
           );
         }),
-        weigh
+        "rank"
       ).reverse();
       var top = others[0];
       var same =
@@ -1412,7 +1423,7 @@
           "origin",
           "floor",
           "value",
-          "planetFactor",
+          "rank",
           "critical",
           "label",
         ])
@@ -1424,7 +1435,7 @@
       if (
         top !== same &&
         now - deckSince >= PIP_DWELL_MS &&
-        weigh(top) > weigh(same) * PIP_SWITCH_RATIO
+        top.rank > same.rank * PIP_SWITCH_RATIO
       ) {
         cueDeck(top, now);
       } else if (now - lastDeckTrack >= PIP_TRACK_MS) {
@@ -1525,14 +1536,18 @@
       if (now - lastTrack >= TRACK_MS) {
         track(now);
       }
+      if (!pipArmed) {
+        openPip();
+      }
+      if (!best) {
+        updateDeck(ranked, now, null);
+        return;
+      }
       fatigue[zone(current)] = (fatigue[zone(current)] || 0) + elapsedSeconds;
       if (logging) {
         tally(now);
       }
-      if (!pipArmed) {
-        openPip();
-      }
-      updateDeck(ranked, now, best ? advance(ranked, best, now) : null);
+      updateDeck(ranked, now, advance(ranked, best, now));
     };
 
     // Wiring
@@ -1558,10 +1573,12 @@
       enabled(!enabled());
       localStorage.setItem(STORAGE_KEY, enabled() ? "true" : "false");
       holdUntil = 0;
+      pipHoldUntil = 0;
     };
     handlers["autocam.pip"] = function () {
       pipEnabled(!pipEnabled());
       localStorage.setItem(PIP_KEY, pipEnabled() ? "true" : "false");
+      pipHoldUntil = 0;
       closePip();
     };
     handlers["autocam.events"] = function (payload) {
