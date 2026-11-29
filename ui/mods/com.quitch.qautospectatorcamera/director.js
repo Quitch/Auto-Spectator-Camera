@@ -1110,6 +1110,10 @@
       if (_.isEmpty(shot.core) || inOrbit(shot)) {
         return;
       }
+      if (model.hasSelection()) {
+        disengage();
+        return;
+      }
       var anchors = shot.core;
       api.select.unitsById(anchors).then(function (selected) {
         if (!selected) {
