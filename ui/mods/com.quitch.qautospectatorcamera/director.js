@@ -378,6 +378,7 @@
         case WATCH.death:
         case WATCH.alliedDeath:
         case WATCH.targetDestroyed:
+          shot.anchors = [];
           shot.score = commander ? 170 : info.titan ? 130 : 60;
           shot.critical = commander;
           shot.ttl = commander ? 12000 : 8000;
@@ -720,6 +721,7 @@
           pairs.push({ army: armyIndex, planet: planet });
         });
       });
+      var pairCount = pairs.length;
       var next = function () {
         if (started !== scanStarted) {
           return;
@@ -739,6 +741,7 @@
               ms: scanFinished - started,
               units: scanUnits,
               queried: scanQueries,
+              pairs: pairCount,
             });
           }
           return;
@@ -775,9 +778,10 @@
 
     var candidates = function (now) {
       var live = [];
+      var worlds = _.map(planets(), "id");
       _.forEach(shots, function (shot, key) {
         var age = now - shot.time;
-        if (age > shot.ttl) {
+        if (age > shot.ttl || !_.includes(worlds, shot.planet)) {
           delete shots[key];
           return;
         }
@@ -1048,6 +1052,10 @@
       }
       var anchors = shot.anchors;
       worldView.getUnitState(anchors).then(function (states) {
+        if (_.isEmpty(shot.anchors)) {
+          done(true);
+          return;
+        }
         var alive = [];
         _.forEach(states, function (state, index) {
           if (state && state.pos) {
@@ -1196,6 +1204,14 @@
           "critical",
         ])
       );
+      if (
+        _.isEmpty(current.anchors) &&
+        (followed || !_.isEmpty(current.core))
+      ) {
+        current.core = [];
+        disengage();
+        lastFollow = 0;
+      }
       if (shot.label !== current.label) {
         current.label = shot.label;
         subject(shot.label);
