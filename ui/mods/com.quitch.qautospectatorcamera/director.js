@@ -720,6 +720,7 @@
           pairs.push({ army: armyIndex, planet: planet });
         });
       });
+      var pairCount = pairs.length;
       var next = function () {
         if (started !== scanStarted) {
           return;
@@ -739,6 +740,7 @@
               ms: scanFinished - started,
               units: scanUnits,
               queried: scanQueries,
+              pairs: pairCount,
             });
           }
           return;
