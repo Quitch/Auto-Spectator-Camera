@@ -217,7 +217,7 @@
         enabled() &&
         model.isSpectator() &&
         !model.gameOver() &&
-        !model.showTimeControls()
+        (model.viewReplay() || !model.showTimeControls())
       );
     };
 
