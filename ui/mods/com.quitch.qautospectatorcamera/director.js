@@ -130,6 +130,8 @@
     var warm = false;
     var simTime = 0;
     var viewTime = 0;
+    var viewMark = { wall: 0, time: 0 };
+    var reversing = false;
     var epoch = 0;
     var lastTally = 0;
     var lastScanLog = 0;
@@ -612,12 +614,38 @@
       shots = {};
       warm = false;
       epoch += 1;
+      if (current) {
+        release("");
+      }
+    };
+
+    var watchTime = function (time) {
+      var now = Date.now();
+      var step = time - viewTime;
+      viewTime = time;
+      if (step === 0) {
+        return;
+      }
+      var back = step < 0;
+      var jumped = time - viewMark.time > SEEK_SECONDS;
+      if (jumped || back !== reversing) {
+        rebase();
+      }
+      if (jumped || back || now - viewMark.wall >= 1000) {
+        viewMark = { wall: now, time: time };
+      }
+      reversing = back;
     };
 
     var scanPair = function (pair, done) {
+      var born = epoch;
       worldView
         .getArmyUnits(pair.army, pair.planet.index)
         .then(function (units) {
+          if (born !== epoch) {
+            done();
+            return;
+          }
           var now = Date.now();
           var total = _.sum(units, "length");
           scanUnits += total;
@@ -702,7 +730,9 @@
           }
           worldView.getUnitState(_.map(queries, "id")).then(function (states) {
             try {
-              processStates(pair, queries, states, now);
+              if (born === epoch) {
+                processStates(pair, queries, states, now);
+              }
             } catch (e) {
               console.error(
                 "Auto Spectator Camera: " + (e.stack || e.message || e)
@@ -1370,11 +1400,7 @@
       if (payload && payload.view === 0) {
         simTime = payload.end_time;
         if (model.viewReplay()) {
-          var step = payload.current_time - viewTime;
-          viewTime = payload.current_time;
-          if (step < 0 || step > SEEK_SECONDS) {
-            rebase();
-          }
+          watchTime(payload.current_time);
         }
       }
       if (stockTime) {
