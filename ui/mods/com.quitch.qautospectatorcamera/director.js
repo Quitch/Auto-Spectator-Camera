@@ -1088,6 +1088,7 @@
         direct(function () {
           api.camera.track(false);
         });
+        aimed = [0, 0, 0];
       }
       followed = null;
     };
