@@ -17,11 +17,12 @@ The default branch is `develop`, and pull requests target it.
 ```sh
 npm ci                    # tooling only; the mod itself has no dependencies
 npx eslint .              # lint (config in eslint.config.mjs)
+npx stylelint "**/*.css"  # CSS lint (config in .stylelintrc.json)
 npx prettier --check .    # format check
 npx prettier --write .    # format
 ```
 
-Both checks are clean on `develop`, so any error is from the change in hand. `.stylelintrc.json` is present, but stylelint is not installed, so there is no CSS lint command.
+All three checks are clean on `develop`, so any error is from the change in hand. Stylelint uses `stylelint-config-standard`, with one change: class names are lower case with `_` or `-` separators (`autocam_button`), to match the stock UI's naming.
 
 The repo has no workflows. A pull request gets SonarCloud automatic analysis and CodeQL default setup.
 
