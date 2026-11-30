@@ -357,83 +357,130 @@
 
     // Alerts
 
+    var damageAlert = function (unit) {
+      if (!unit.commander && !unit.info.titan) {
+        return null;
+      }
+      return {
+        score: unit.commander ? 95 : 80,
+        label: unit.owner + "'s " + unit.name + " under fire",
+      };
+    };
+
+    var deathScore = function (unit) {
+      if (unit.commander) {
+        return 170;
+      }
+      return unit.info.titan ? 130 : 60;
+    };
+
+    var deathAlert = function (unit) {
+      return {
+        anchors: [],
+        score: deathScore(unit),
+        critical: unit.commander,
+        ttl: unit.commander ? 12000 : 8000,
+        label: unit.owner + "'s " + unit.name + " destroyed",
+      };
+    };
+
+    var readyAlert = function (unit) {
+      if (!unit.info.titan) {
+        return null;
+      }
+      return {
+        score: 130,
+        ttl: 12000,
+        label: unit.owner + " completed " + unit.name,
+      };
+    };
+
+    var projectileAlert = function (unit) {
+      return {
+        score: 150,
+        critical: true,
+        ttl: 14000,
+        radius: 120,
+        label: unit.owner + " launched " + unit.name,
+      };
+    };
+
+    var arrivalAlert = function (unit) {
+      return {
+        score: unit.commander ? 90 : 65,
+        ttl: 12000,
+        label: unit.owner + "'s " + unit.name + " arrived",
+      };
+    };
+
+    var ammoAlert = function (unit, alert) {
+      if (!hasType(unit.info, "Nuke") || !hasType(unit.info, "Structure")) {
+        return null;
+      }
+      if (alert.ammo >= alert.maxAmmo) {
+        if (ammoFull[alert.id]) {
+          return null;
+        }
+        ammoFull[alert.id] = true;
+        return {
+          score: 85,
+          label: unit.owner + "'s " + unit.name + " is armed",
+        };
+      }
+      delete ammoFull[alert.id];
+      return null;
+    };
+
+    var alertShot = function (alert, unit) {
+      switch (alert.type) {
+        case WATCH.damage:
+          return damageAlert(unit);
+        case WATCH.death:
+        case WATCH.alliedDeath:
+        case WATCH.targetDestroyed:
+          return deathAlert(unit);
+        case WATCH.ready:
+          return readyAlert(unit);
+        case WATCH.projectile:
+          return projectileAlert(unit);
+        case WATCH.arrival:
+          return arrivalAlert(unit);
+        case WATCH.ammo:
+          return ammoAlert(unit, alert);
+        case WATCH.ping:
+          return { score: 60, label: "Ping" };
+        default:
+          return null;
+      }
+    };
+
     var onAlert = function (alert) {
       if (!alert.location) {
         return;
       }
       var info = specInfo(alert.spec);
-      var owner = playerName(armyIndexFromId(alert.army));
-      var name = unitName(info);
-      var shot = {
-        planet: alert.planet,
-        location: alert.location,
-        anchors: [alert.id],
-        radius: 80,
-        ttl: 10000,
-      };
-      var commander = hasType(info, "Commander");
-
-      switch (alert.type) {
-        case WATCH.damage:
-          if (!commander && !info.titan) {
-            return;
-          }
-          shot.score = commander ? 95 : 80;
-          shot.label = owner + "'s " + name + " under fire";
-          break;
-        case WATCH.death:
-        case WATCH.alliedDeath:
-        case WATCH.targetDestroyed:
-          shot.anchors = [];
-          shot.score = commander ? 170 : info.titan ? 130 : 60;
-          shot.critical = commander;
-          shot.ttl = commander ? 12000 : 8000;
-          shot.label = owner + "'s " + name + " destroyed";
-          break;
-        case WATCH.ready:
-          if (!info.titan) {
-            return;
-          }
-          shot.score = 130;
-          shot.ttl = 12000;
-          shot.label = owner + " completed " + name;
-          break;
-        case WATCH.projectile:
-          shot.score = 150;
-          shot.critical = true;
-          shot.ttl = 14000;
-          shot.radius = 120;
-          shot.label = owner + " launched " + name;
-          break;
-        case WATCH.arrival:
-          shot.score = commander ? 90 : 65;
-          shot.ttl = 12000;
-          shot.label = owner + "'s " + name + " arrived";
-          break;
-        case WATCH.ammo:
-          if (!hasType(info, "Nuke") || !hasType(info, "Structure")) {
-            return;
-          }
-          if (!(alert.ammo >= alert.maxAmmo)) {
-            delete ammoFull[alert.id];
-            return;
-          }
-          if (ammoFull[alert.id]) {
-            return;
-          }
-          ammoFull[alert.id] = true;
-          shot.score = 85;
-          shot.label = owner + "'s " + name + " is armed";
-          break;
-        case WATCH.ping:
-          shot.score = 60;
-          shot.label = "Ping";
-          break;
-        default:
-          return;
+      var fields = alertShot(alert, {
+        info: info,
+        owner: playerName(armyIndexFromId(alert.army)),
+        name: unitName(info),
+        commander: hasType(info, "Commander"),
+      });
+      if (!fields) {
+        return;
       }
-
-      offer("alert:" + alert.type + ":" + alert.id, shot);
+      offer(
+        "alert:" + alert.type + ":" + alert.id,
+        _.assign(
+          {
+            planet: alert.planet,
+            location: alert.location,
+            anchors: [alert.id],
+            radius: 80,
+            ttl: 10000,
+          },
+          fields
+        )
+      );
     };
 
     // Unit scan
@@ -462,123 +509,157 @@
       );
     };
 
+    var offerProject = function (unit) {
+      var id = unit.query.id;
+      var project = projects[id];
+      if (!unit.position) {
+        delete projects[id];
+        return;
+      }
+      var built = unit.state.built_frac;
+      if (built !== undefined && built < 1) {
+        project.building = true;
+        offer("project:" + id, {
+          planet: unit.pair.planet.id,
+          anchors: [id],
+          location: unit.position,
+          radius: 70,
+          score: 40 + 45 * built + (unit.info.titan ? 25 : 0),
+          ttl: SCAN_MS * 2.5,
+          label:
+            unit.owner +
+            " is building " +
+            unit.name +
+            " (" +
+            Math.round(built * 100) +
+            "%)",
+        });
+        return;
+      }
+      if (project.building) {
+        offer("project:" + id, {
+          planet: unit.pair.planet.id,
+          anchors: [id],
+          location: unit.position,
+          radius: 80,
+          score: unit.info.titan ? 140 : 105,
+          ttl: 12000,
+          label: unit.owner + " completed " + unit.name,
+        });
+      }
+      delete projects[id];
+    };
+
+    var offerCommander = function (unit) {
+      offer("commander:" + unit.pair.army, {
+        planet: unit.pair.planet.id,
+        anchors: [unit.query.id],
+        location: unit.position,
+        radius: 55,
+        score: 20,
+        ttl: SCAN_MS * 2.5,
+        label: unit.owner + "'s Commander",
+      });
+    };
+
+    var offerFirst = function (unit) {
+      offer("first:" + unit.pair.army + ":" + unit.query.spec, {
+        planet: unit.pair.planet.id,
+        anchors: [unit.query.id],
+        location: unit.position,
+        radius: 55,
+        score: milestoneScore(unit.info),
+        ttl: 14000,
+        label: unit.owner + "'s first " + unit.name,
+      });
+    };
+
+    var offerBuilt = function (unit) {
+      offer("built:" + unit.query.id, {
+        planet: unit.pair.planet.id,
+        anchors: [unit.query.id],
+        location: unit.position,
+        radius: 55,
+        score: clamp(24 + 6 * log2(Math.max(unit.info.cost, 75) / 150), 18, 60),
+        ttl: 9000,
+        label: unit.owner + " is building " + unit.name,
+      });
+    };
+
+    var offerLanding = function (unit) {
+      offer("landing:" + unit.pair.army + ":" + unit.pair.planet.id, {
+        planet: unit.pair.planet.id,
+        anchors: [unit.query.id],
+        location: unit.position,
+        radius: 90,
+        score: 85,
+        ttl: 15000,
+        label: unit.owner + " landed on " + unit.pair.planet.name,
+      });
+    };
+
+    var offerSighting = function (unit) {
+      var query = unit.query;
+      if (query.commander) {
+        offerCommander(unit);
+      }
+      if (query.first) {
+        offerFirst(unit);
+      } else if (query.built) {
+        offerBuilt(unit);
+      }
+      if (query.landing) {
+        offerLanding(unit);
+      }
+    };
+
+    var isMoving = function (unit, now) {
+      var id = unit.query.id;
+      var previous = lastPositions[id];
+      var speed = unit.state.vel ? distance(unit.state.vel, [0, 0, 0]) : 0;
+      var moved =
+        previous &&
+        now - previous.time >= MOVE_WINDOW_MS &&
+        distance(previous.position, unit.position) > MOVE_DISTANCE;
+      if (!previous || now - previous.time >= MOVE_WINDOW_MS) {
+        lastPositions[id] = { position: unit.position, time: now };
+      }
+      return speed > MOVE_SPEED || moved;
+    };
+
     var processStates = function (pair, queries, states, now) {
       var owner = playerName(pair.army);
       var movers = [];
 
       _.forEach(queries, function (query, index) {
         var state = states && states[index];
-        var position = state && state.pos;
         var info = specInfo(query.spec);
-        var name = unitName(info);
+        var unit = {
+          pair: pair,
+          query: query,
+          state: state,
+          position: state && state.pos,
+          info: info,
+          name: unitName(info),
+          owner: owner,
+        };
 
         if (query.project) {
-          var project = projects[query.id];
-          if (!project) {
+          if (!projects[query.id]) {
             return;
           }
-          if (!position) {
-            delete projects[query.id];
-          } else if (state.built_frac !== undefined && state.built_frac < 1) {
-            project.building = true;
-            offer("project:" + query.id, {
-              planet: pair.planet.id,
-              anchors: [query.id],
-              location: position,
-              radius: 70,
-              score: 40 + 45 * state.built_frac + (info.titan ? 25 : 0),
-              ttl: SCAN_MS * 2.5,
-              label:
-                owner +
-                " is building " +
-                name +
-                " (" +
-                Math.round(state.built_frac * 100) +
-                "%)",
-            });
-          } else {
-            if (project.building) {
-              offer("project:" + query.id, {
-                planet: pair.planet.id,
-                anchors: [query.id],
-                location: position,
-                radius: 80,
-                score: info.titan ? 140 : 105,
-                ttl: 12000,
-                label: owner + " completed " + name,
-              });
-            }
-            delete projects[query.id];
-          }
+          offerProject(unit);
         }
-
-        if (!position) {
+        if (!unit.position) {
           return;
         }
-
-        if (query.commander) {
-          offer("commander:" + pair.army, {
-            planet: pair.planet.id,
-            anchors: [query.id],
-            location: position,
-            radius: 55,
-            score: 20,
-            ttl: SCAN_MS * 2.5,
-            label: owner + "'s Commander",
+        offerSighting(unit);
+        if (query.mover && isMoving(unit, now)) {
+          movers.push({
+            id: query.id,
+            position: unit.position,
+            cost: info.cost || 0,
           });
-        }
-
-        if (query.first) {
-          offer("first:" + pair.army + ":" + query.spec, {
-            planet: pair.planet.id,
-            anchors: [query.id],
-            location: position,
-            radius: 55,
-            score: milestoneScore(info),
-            ttl: 14000,
-            label: owner + "'s first " + name,
-          });
-        } else if (query.built) {
-          offer("built:" + query.id, {
-            planet: pair.planet.id,
-            anchors: [query.id],
-            location: position,
-            radius: 55,
-            score: clamp(24 + 6 * log2(Math.max(info.cost, 75) / 150), 18, 60),
-            ttl: 9000,
-            label: owner + " is building " + name,
-          });
-        }
-
-        if (query.landing) {
-          offer("landing:" + pair.army + ":" + pair.planet.id, {
-            planet: pair.planet.id,
-            anchors: [query.id],
-            location: position,
-            radius: 90,
-            score: 85,
-            ttl: 15000,
-            label: owner + " landed on " + pair.planet.name,
-          });
-        }
-
-        if (query.mover) {
-          var previous = lastPositions[query.id];
-          var speed = state.vel ? distance(state.vel, [0, 0, 0]) : 0;
-          var moved =
-            previous &&
-            now - previous.time >= MOVE_WINDOW_MS &&
-            distance(previous.position, position) > MOVE_DISTANCE;
-          if (speed > MOVE_SPEED || moved) {
-            movers.push({
-              id: query.id,
-              position: position,
-              cost: info.cost || 0,
-            });
-          }
-          if (!previous || now - previous.time >= MOVE_WINDOW_MS) {
-            lastPositions[query.id] = { position: position, time: now };
-          }
         }
       });
 
