@@ -2,6 +2,7 @@
   try {
     var STORAGE_KEY = "com.quitch.qautospectatorcamera.enabled";
     var LOG_KEY = "com.quitch.qautospectatorcamera.log";
+    var PIP_KEY = "com.quitch.qautospectatorcamera.pip";
     var SCAN_LOG_MS = 30000;
     var NEARBY_DISTANCE = 320;
 
@@ -48,6 +49,12 @@
     var ANCHOR_PAD = 40;
     var MAX_TRACK_RADIUS = 240;
     var CUE_TIMEOUT_MS = 3000;
+    var PIP_SETTLE_MS = 500;
+    var PIP_SLACK = 15;
+    var PIP_ZOOM_OUT = 3;
+    var PIP_TRACK_MS = 400;
+    var PIP_DWELL_MS = 10000;
+    var PIP_SWITCH_RATIO = 1.5;
     var EMPTY_MS = 4000;
     var SEEK_SECONDS = 20;
     var SKIP_SECONDS = 5;
@@ -118,6 +125,20 @@
     var followed = null;
     var engaged = false;
     var cueing = 0;
+    var pipEnabled = ko.observable(localStorage.getItem(PIP_KEY) === "true");
+    var pipOpenedAt = 0;
+    var pipFramed = null;
+    var pipHoldUntil = 0;
+    var deckToken = 0;
+    var deckPending = null;
+    var deckSkip = {};
+    var pipArmed = false;
+    var pipOpened = false;
+    var deck = null;
+    var deckSince = 0;
+    var deckAimed = [0, 0, 0];
+    var deckCueing = 0;
+    var lastDeckTrack = 0;
     var aimed = [0, 0, 0];
     var empty = {};
     var lastTick = Date.now();
@@ -849,10 +870,15 @@
         var tired = (fatigue[zone(shot)] || 0) / FATIGUE_SECONDS;
         var value =
           (shot.score * freshness) / (1 + (shot.critical ? tired / 3 : tired));
-        if (current && shot.planet !== current.planet) {
-          value *= PLANET_SWITCH_FACTOR;
-        }
-        live.push(_.assign({}, shot, { value: value, floor: shot.radius }));
+        var planetFactor =
+          current && shot.planet !== current.planet ? PLANET_SWITCH_FACTOR : 1;
+        live.push(
+          _.assign({}, shot, {
+            value: value * planetFactor,
+            rank: value,
+            floor: shot.radius,
+          })
+        );
       });
 
       live = _.sortBy(live, "value").reverse();
@@ -863,13 +889,20 @@
         });
         if (!host) {
           shot.bonus = 0;
+          shot.rankBonus = 0;
           shot.reach = shot.radius * MERGE_GROW_LIMIT;
           merged.push(shot);
           return;
         }
         var bonus = Math.min(MERGE_CAP - host.bonus, shot.value * MERGE_SHARE);
+        var rankBonus = Math.min(
+          MERGE_CAP - host.rankBonus,
+          shot.rank * MERGE_SHARE
+        );
         host.bonus += bonus;
         host.value += bonus;
+        host.rankBonus += rankBonus;
+        host.rank += rankBonus;
         if (shot.value >= host.value * MERGE_GROW_SHARE) {
           host.radius = clamp(
             distance(host.location, shot.location) + shot.radius * 0.5,
@@ -1280,13 +1313,269 @@
       }
     };
 
+    // Picture in picture
+
+    var pip = function () {
+      return model.pips[0];
+    };
+
+    var pipUnclaimed = function () {
+      return !model.pipMirrorMode() && !model.pipAlertMode();
+    };
+
+    var pipFree = function () {
+      return pipEnabled() && model.pips.length > 0 && pipUnclaimed();
+    };
+
+    var pipOn = function () {
+      return pipFree() && model.showPips();
+    };
+
+    var openPip = function () {
+      if (!pipFree()) {
+        return;
+      }
+      pipArmed = true;
+      if (!model.showPips()) {
+        model.showPips(true);
+        pipOpened = true;
+        pipOpenedAt = Date.now();
+        pipFramed = null;
+      }
+    };
+
+    var cancelCue = function () {
+      deckPending = null;
+      deckCueing = 0;
+      deckToken += 1;
+    };
+
+    var dropDeck = function () {
+      cancelCue();
+      deck = null;
+      pipFramed = null;
+    };
+
+    var pipManual = function () {
+      pipHoldUntil = Date.now() + MANUAL_HOLD_MS;
+      pipOpened = false;
+      dropDeck();
+    };
+
+    var closePip = function () {
+      dropDeck();
+      pipArmed = false;
+      if (pipOpened && pipUnclaimed()) {
+        model.showPips(false);
+      }
+      pipOpened = false;
+    };
+
+    var inPip = function (action) {
+      var focused = api.Holodeck.focused;
+      pip().focus();
+      directing = true;
+      try {
+        action();
+      } finally {
+        directing = false;
+      }
+      if (focused && focused !== pip()) {
+        focused.focus();
+      }
+    };
+
+    var aimPip = function (shot, cut) {
+      var orbit = inOrbit(shot);
+      var reframe = !orbit && pipFramed !== shot.planet;
+      var zoom = "current";
+      if (orbit) {
+        zoom = "orbital";
+      } else if (reframe) {
+        zoom = "air";
+      }
+      var target = {
+        planet_id: shot.planet,
+        location: {
+          x: shot.location[0],
+          y: shot.location[1],
+          z: shot.location[2],
+        },
+        zoom: zoom,
+      };
+      inPip(function () {
+        if (cut) {
+          api.camera.track(false);
+        }
+        api.camera.lookAt(target, !cut);
+        if (reframe) {
+          api.camera.zoom(-PIP_ZOOM_OUT);
+        }
+      });
+      pipFramed = orbit ? null : shot.planet;
+      deckAimed = shot.location;
+    };
+
+    var cueDeck = function (shot, now) {
+      deckCueing = now;
+      deckToken += 1;
+      deckPending = shot;
+      var token = deckToken;
+      var key = emptyKey(shot);
+      locate(shot, function (found) {
+        if (token !== deckToken) {
+          return;
+        }
+        deckCueing = 0;
+        deckPending = null;
+        if (!found) {
+          empty[emptyKey(shot)] = Date.now() + EMPTY_MS;
+          return;
+        }
+        if (!pipOn() || !active() || !current || Date.now() < holdUntil) {
+          return;
+        }
+        if (sameSubject(shot, current)) {
+          deckSkip[key] = Date.now() + EMPTY_MS;
+          return;
+        }
+        deck = shot;
+        deckSince = Date.now();
+        lastDeckTrack = deckSince;
+        aimPip(shot, true);
+        record({
+          event: "pip",
+          kind: shot.key.split(":")[0],
+          label: shot.label,
+          value: Math.round(shot.rank),
+        });
+      });
+    };
+
+    var trackDeck = function (now) {
+      var shot = deck;
+      lastDeckTrack = now;
+      locate(shot, function (found) {
+        if (shot !== deck) {
+          return;
+        }
+        if (!found) {
+          dropDeck();
+        } else if (distance(shot.location, deckAimed) > PIP_SLACK) {
+          aimPip(shot, false);
+        }
+      });
+    };
+
+    var updateDeck = function (ranked, now, cut) {
+      if (!pipOn()) {
+        dropDeck();
+        return;
+      }
+      if (cut && deckPending && sameSubject(deckPending, cut)) {
+        cancelCue();
+      }
+      deckSkip = _.omit(deckSkip, function (until) {
+        return until <= now;
+      });
+      if (
+        now < pipHoldUntil ||
+        now - pipOpenedAt < PIP_SETTLE_MS ||
+        now - deckCueing < CUE_TIMEOUT_MS
+      ) {
+        return;
+      }
+      var others = _.sortBy(
+        _.filter(ranked, function (shot) {
+          return (
+            !sameSubject(shot, current) &&
+            !(cut && sameSubject(shot, cut)) &&
+            (deckSkip[emptyKey(shot)] || 0) <= now
+          );
+        }),
+        "rank"
+      ).reverse();
+      var top = others[0];
+      var same =
+        deck &&
+        _.find(others, function (shot) {
+          return sameSubject(shot, deck);
+        });
+      if (!same) {
+        dropDeck();
+        if (top) {
+          cueDeck(top, now);
+        }
+        return;
+      }
+      _.assign(
+        deck,
+        _.pick(same, [
+          "key",
+          "battle",
+          "anchors",
+          "origin",
+          "floor",
+          "value",
+          "rank",
+          "critical",
+          "label",
+        ])
+      );
+      if (_.isEmpty(deck.anchors)) {
+        deck.location = same.location;
+        deck.radius = same.radius;
+      }
+      if (
+        top !== same &&
+        now - deckSince >= PIP_DWELL_MS &&
+        top.rank > same.rank * PIP_SWITCH_RATIO
+      ) {
+        cueDeck(top, now);
+      } else if (now - lastDeckTrack >= PIP_TRACK_MS) {
+        trackDeck(now);
+      }
+    };
+
     var release = function (reason) {
       record({ event: "release", reason: reason, left: leave(Date.now()) });
       disengage();
+      closePip();
       current = null;
       cameraToken += 1;
       framedWidth = 0;
       subject(reason);
+    };
+
+    var advance = function (ranked, best, now) {
+      var same = _.find(ranked, function (shot) {
+        return sameSubject(shot, current);
+      });
+      if (same === best) {
+        follow(best, now);
+        return null;
+      }
+
+      var dwell = now - currentSince;
+      var currentValue = same && !current.lost ? same.value : 0;
+      var gone = current.lost && dwell >= INTERRUPT_DWELL_MS;
+      var interrupt =
+        best.critical &&
+        dwell >= INTERRUPT_DWELL_MS &&
+        best.value > currentValue * INTERRUPT_RATIO;
+      var better =
+        dwell >= MIN_DWELL_MS && best.value > currentValue * SWITCH_RATIO;
+      var variety =
+        dwell >= MAX_DWELL_MS && best.value > currentValue * VARIETY_RATIO;
+
+      if (interrupt || better || variety || gone) {
+        cue(best);
+        return best;
+      }
+      if (same) {
+        follow(same, now);
+      }
+      return null;
     };
 
     var tick = function () {
@@ -1341,40 +1630,18 @@
       if (now - lastTrack >= TRACK_MS) {
         track(now);
       }
+      if (!pipArmed) {
+        openPip();
+      }
       if (!best) {
+        updateDeck(ranked, now, null);
         return;
       }
-
       fatigue[zone(current)] = (fatigue[zone(current)] || 0) + elapsedSeconds;
       if (logging) {
         tally(now);
       }
-
-      var same = _.find(ranked, function (shot) {
-        return sameSubject(shot, current);
-      });
-      if (same === best) {
-        follow(best, now);
-        return;
-      }
-
-      var dwell = now - currentSince;
-      var currentValue = same && !current.lost ? same.value : 0;
-      var gone = current.lost && dwell >= INTERRUPT_DWELL_MS;
-      var interrupt =
-        best.critical &&
-        dwell >= INTERRUPT_DWELL_MS &&
-        best.value > currentValue * INTERRUPT_RATIO;
-      var better =
-        dwell >= MIN_DWELL_MS && best.value > currentValue * SWITCH_RATIO;
-      var variety =
-        dwell >= MAX_DWELL_MS && best.value > currentValue * VARIETY_RATIO;
-
-      if (interrupt || better || variety || gone) {
-        cue(best);
-      } else if (same) {
-        follow(same, now);
-      }
+      updateDeck(ranked, now, advance(ranked, best, now));
     };
 
     // Wiring
@@ -1384,6 +1651,7 @@
         available: model.isSpectator() && !model.gameOver(),
         enabled: enabled(),
         subject: subject(),
+        pip: pipEnabled(),
       };
     });
     state.subscribe(function (value) {
@@ -1399,6 +1667,13 @@
       enabled(!enabled());
       localStorage.setItem(STORAGE_KEY, enabled() ? "true" : "false");
       holdUntil = 0;
+      pipHoldUntil = 0;
+    };
+    handlers["autocam.pip"] = function () {
+      pipEnabled(!pipEnabled());
+      localStorage.setItem(PIP_KEY, pipEnabled() ? "true" : "false");
+      pipHoldUntil = 0;
+      closePip();
     };
     handlers["autocam.events"] = function (payload) {
       if (!active()) {
@@ -1420,9 +1695,28 @@
       api.camera[name] = function () {
         if (!directing && api.Holodeck.focused === model.holodeck) {
           manual();
+        } else if (!directing && api.Holodeck.focused === pip()) {
+          pipManual();
         }
         return stock.apply(this, arguments);
       };
+    });
+
+    var stockSwap = api.camera.swapCamera;
+    api.camera.swapCamera = function () {
+      manual();
+      pipManual();
+      return stockSwap.apply(this, arguments);
+    };
+    var stockCopyToPip = model.copyToPip;
+    model.copyToPip = function () {
+      pipManual();
+      return stockCopyToPip.apply(this, arguments);
+    };
+    model.showPips.subscribe(function (shown) {
+      if (!shown) {
+        pipOpened = false;
+      }
     });
 
     var stockTime = handlers.time;
