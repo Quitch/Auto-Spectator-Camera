@@ -357,83 +357,130 @@
 
     // Alerts
 
+    var damageAlert = function (unit) {
+      if (!unit.commander && !unit.info.titan) {
+        return null;
+      }
+      return {
+        score: unit.commander ? 95 : 80,
+        label: unit.owner + "'s " + unit.name + " under fire",
+      };
+    };
+
+    var deathScore = function (unit) {
+      if (unit.commander) {
+        return 170;
+      }
+      return unit.info.titan ? 130 : 60;
+    };
+
+    var deathAlert = function (unit) {
+      return {
+        anchors: [],
+        score: deathScore(unit),
+        critical: unit.commander,
+        ttl: unit.commander ? 12000 : 8000,
+        label: unit.owner + "'s " + unit.name + " destroyed",
+      };
+    };
+
+    var readyAlert = function (unit) {
+      if (!unit.info.titan) {
+        return null;
+      }
+      return {
+        score: 130,
+        ttl: 12000,
+        label: unit.owner + " completed " + unit.name,
+      };
+    };
+
+    var projectileAlert = function (unit) {
+      return {
+        score: 150,
+        critical: true,
+        ttl: 14000,
+        radius: 120,
+        label: unit.owner + " launched " + unit.name,
+      };
+    };
+
+    var arrivalAlert = function (unit) {
+      return {
+        score: unit.commander ? 90 : 65,
+        ttl: 12000,
+        label: unit.owner + "'s " + unit.name + " arrived",
+      };
+    };
+
+    var ammoAlert = function (unit, alert) {
+      if (!hasType(unit.info, "Nuke") || !hasType(unit.info, "Structure")) {
+        return null;
+      }
+      if (alert.ammo >= alert.maxAmmo) {
+        if (ammoFull[alert.id]) {
+          return null;
+        }
+        ammoFull[alert.id] = true;
+        return {
+          score: 85,
+          label: unit.owner + "'s " + unit.name + " is armed",
+        };
+      }
+      delete ammoFull[alert.id];
+      return null;
+    };
+
+    var alertShot = function (alert, unit) {
+      switch (alert.type) {
+        case WATCH.damage:
+          return damageAlert(unit);
+        case WATCH.death:
+        case WATCH.alliedDeath:
+        case WATCH.targetDestroyed:
+          return deathAlert(unit);
+        case WATCH.ready:
+          return readyAlert(unit);
+        case WATCH.projectile:
+          return projectileAlert(unit);
+        case WATCH.arrival:
+          return arrivalAlert(unit);
+        case WATCH.ammo:
+          return ammoAlert(unit, alert);
+        case WATCH.ping:
+          return { score: 60, label: "Ping" };
+        default:
+          return null;
+      }
+    };
+
     var onAlert = function (alert) {
       if (!alert.location) {
         return;
       }
       var info = specInfo(alert.spec);
-      var owner = playerName(armyIndexFromId(alert.army));
-      var name = unitName(info);
-      var shot = {
-        planet: alert.planet,
-        location: alert.location,
-        anchors: [alert.id],
-        radius: 80,
-        ttl: 10000,
-      };
-      var commander = hasType(info, "Commander");
-
-      switch (alert.type) {
-        case WATCH.damage:
-          if (!commander && !info.titan) {
-            return;
-          }
-          shot.score = commander ? 95 : 80;
-          shot.label = owner + "'s " + name + " under fire";
-          break;
-        case WATCH.death:
-        case WATCH.alliedDeath:
-        case WATCH.targetDestroyed:
-          shot.anchors = [];
-          shot.score = commander ? 170 : info.titan ? 130 : 60;
-          shot.critical = commander;
-          shot.ttl = commander ? 12000 : 8000;
-          shot.label = owner + "'s " + name + " destroyed";
-          break;
-        case WATCH.ready:
-          if (!info.titan) {
-            return;
-          }
-          shot.score = 130;
-          shot.ttl = 12000;
-          shot.label = owner + " completed " + name;
-          break;
-        case WATCH.projectile:
-          shot.score = 150;
-          shot.critical = true;
-          shot.ttl = 14000;
-          shot.radius = 120;
-          shot.label = owner + " launched " + name;
-          break;
-        case WATCH.arrival:
-          shot.score = commander ? 90 : 65;
-          shot.ttl = 12000;
-          shot.label = owner + "'s " + name + " arrived";
-          break;
-        case WATCH.ammo:
-          if (!hasType(info, "Nuke") || !hasType(info, "Structure")) {
-            return;
-          }
-          if (!(alert.ammo >= alert.maxAmmo)) {
-            delete ammoFull[alert.id];
-            return;
-          }
-          if (ammoFull[alert.id]) {
-            return;
-          }
-          ammoFull[alert.id] = true;
-          shot.score = 85;
-          shot.label = owner + "'s " + name + " is armed";
-          break;
-        case WATCH.ping:
-          shot.score = 60;
-          shot.label = "Ping";
-          break;
-        default:
-          return;
+      var fields = alertShot(alert, {
+        info: info,
+        owner: playerName(armyIndexFromId(alert.army)),
+        name: unitName(info),
+        commander: hasType(info, "Commander"),
+      });
+      if (!fields) {
+        return;
       }
-
-      offer("alert:" + alert.type + ":" + alert.id, shot);
+      offer(
+        "alert:" + alert.type + ":" + alert.id,
+        _.assign(
+          {
+            planet: alert.planet,
+            location: alert.location,
+            anchors: [alert.id],
+            radius: 80,
+            ttl: 10000,
+          },
+          fields
+        )
+      );
     };
 
     // Unit scan
