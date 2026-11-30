@@ -22,6 +22,8 @@ npx prettier --check .    # format check
 npx prettier --write .    # format
 ```
 
+The tooling needs Node `^22.22.2 || ^24.15.0 || >=26.0.0`: that is stylelint's range, the narrowest in the lockfile. [.nvmrc](.nvmrc) names the version to use. On an older Node, `npm ci` prints `EBADENGINE` warnings and stylelint runs unsupported.
+
 All three checks are clean on `develop`, so any error is from the change in hand. Stylelint uses `stylelint-config-standard`, with one change: class names are lower case with `_` or `-` separators (`autocam_button`), to match the stock UI's naming.
 
 The repo has no workflows. A pull request gets SonarCloud automatic analysis and CodeQL default setup.
