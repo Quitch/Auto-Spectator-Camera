@@ -50,4 +50,5 @@ Set the key to `"false"` to stop.
 - The game's unit tracking only works after the mouse has moved over the game window at least once since the game was launched. Until then the mod uses its own, slightly less smooth, tracking.
 - Text is English only.
 - Positions of units far from the camera update slowly, so an army on the move can take up to 30 seconds to be noticed.
-- Not tested in replays or in games joined after a defeat.
+- In a replay the game sends no combat or alert data, so the camera shows no battles and no alerts there. It still follows Commanders, milestones, big projects, armies on the move, and construction.
+- Not tested in games joined after a defeat.

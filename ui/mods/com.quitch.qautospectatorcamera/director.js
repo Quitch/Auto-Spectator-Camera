@@ -56,6 +56,8 @@
     var PIP_DWELL_MS = 10000;
     var PIP_SWITCH_RATIO = 1.5;
     var EMPTY_MS = 4000;
+    var SEEK_SECONDS = 20;
+    var SKIP_SECONDS = 5;
     var ZOOM_SETTLE_MS = 600;
     var ZOOM_CHECK_MS = 300;
     var ZOOM_CHECKS = 24;
@@ -149,6 +151,10 @@
     var scanBusy = false;
     var warm = false;
     var simTime = 0;
+    var viewTime = 0;
+    var viewMark = { wall: 0, time: 0 };
+    var backSteps = 0;
+    var epoch = 0;
     var lastTally = 0;
     var lastScanLog = 0;
     var aim = { seen: 0, nearby: 0, all: 0 };
@@ -238,7 +244,7 @@
         enabled() &&
         model.isSpectator() &&
         !model.gameOver() &&
-        !model.showTimeControls()
+        (model.viewReplay() || !model.showTimeControls())
       );
     };
 
@@ -489,6 +495,9 @@
 
         if (query.project) {
           var project = projects[query.id];
+          if (!project) {
+            return;
+          }
           if (!position) {
             delete projects[query.id];
           } else if (state.built_frac !== undefined && state.built_frac < 1) {
@@ -621,10 +630,52 @@
       });
     };
 
+    var rebase = function () {
+      armies = {};
+      projects = {};
+      lastPositions = {};
+      shots = {};
+      warm = false;
+      epoch += 1;
+      if (current) {
+        release("");
+      }
+    };
+
+    var watchTime = function (time) {
+      var now = Date.now();
+      var step = time - viewTime;
+      viewTime = time;
+      if (step === 0) {
+        return;
+      }
+      var back = step < 0;
+      var skipped = back
+        ? step < -SKIP_SECONDS
+        : time - viewMark.time > SEEK_SECONDS;
+      var turned = back ? backSteps === 0 : backSteps > 0;
+      if (skipped || turned) {
+        rebase();
+      }
+      if (skipped || back || now - viewMark.wall >= 1000) {
+        viewMark = { wall: now, time: time };
+      }
+      if (!back) {
+        backSteps = 0;
+      } else if (!skipped) {
+        backSteps += 1;
+      }
+    };
+
     var scanPair = function (pair, done) {
+      var born = epoch;
       worldView
         .getArmyUnits(pair.army, pair.planet.index)
         .then(function (units) {
+          if (born !== epoch) {
+            done();
+            return;
+          }
           var now = Date.now();
           var total = _.sum(units, "length");
           scanUnits += total;
@@ -709,7 +760,9 @@
           }
           worldView.getUnitState(_.map(queries, "id")).then(function (states) {
             try {
-              processStates(pair, queries, states, now);
+              if (born === epoch) {
+                processStates(pair, queries, states, now);
+              }
             } catch (e) {
               console.error(
                 "Auto Spectator Camera: " + (e.stack || e.message || e)
@@ -731,6 +784,7 @@
       scanBusy = true;
       scanStarted = now;
       var started = scanStarted;
+      var scanEpoch = epoch;
       scanUnits = 0;
       scanQueries = 0;
       var pairs = [];
@@ -752,7 +806,7 @@
           lastPositions = _.omit(lastPositions, function (entry) {
             return now - entry.time > POSITION_TTL_MS;
           });
-          warm = true;
+          warm = scanEpoch === epoch && backSteps === 0;
           scanFinished = Date.now();
           scanBusy = false;
           if (scanFinished - lastScanLog >= SCAN_LOG_MS) {
@@ -1208,13 +1262,14 @@
     };
 
     var cue = function (shot) {
+      var born = epoch;
       cueing = Date.now();
       locate(shot, function (found) {
         var now = Date.now();
         cueing = 0;
         if (!found) {
           empty[emptyKey(shot)] = now + EMPTY_MS;
-        } else if (active() && now >= holdUntil) {
+        } else if (born === epoch && active() && now >= holdUntil) {
           show(shot, now);
         }
       });
@@ -1664,17 +1719,18 @@
       }
     });
 
-    if (logging) {
-      var stockTime = handlers.time;
-      handlers.time = function (payload) {
-        if (payload && payload.view === 0) {
-          simTime = payload.end_time;
+    var stockTime = handlers.time;
+    handlers.time = function (payload) {
+      if (payload && payload.view === 0) {
+        simTime = payload.end_time;
+        if (model.viewReplay()) {
+          watchTime(payload.current_time);
         }
-        if (stockTime) {
-          return stockTime.apply(this, arguments);
-        }
-      };
-    }
+      }
+      if (stockTime) {
+        return stockTime.apply(this, arguments);
+      }
+    };
 
     var stockMovement = handlers.camera_movement;
     handlers.camera_movement = function (report) {
