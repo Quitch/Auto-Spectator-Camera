@@ -4,6 +4,7 @@
   "display_name": "Auto Spectator Camera DEV",
   "description": "Moves the spectator camera to the most interesting thing happening in the game.",
   "author": "Quitch",
+  "forum": "https://github.com/Quitch/Auto-Spectator-Camera/discussions",
   "version": "0.1.0",
   "build": "124743",
   "date": "2026-11-29",
