@@ -32,7 +32,7 @@ Verification is in game: enable the mod, start a local skirmish between AIs, and
 
 ## Language constraint
 
-The game renders its UI with CEF by default, but the older Coherent backend (Chromium 40) is still selectable, so shipped code must parse there: `var` only, no `let`/`const`, arrow functions, template literals, or `class`. A parse error takes out the whole script. [eslint.config.mjs](eslint.config.mjs) is the authority on "may I use X?": `es-x/restrict-to-es5` forbids everything after ES5, and the whitelist block re-enables only what Chromium 40 shipped. Each rule's comment gives the reason.
+The game renders its UI with CEF (Chromium 150), so shipped code may use ES2026, the newest edition Chromium 150 runs in full, and nothing later. A parse error takes out the whole script. [eslint.config.mjs](eslint.config.mjs) is the authority on "may I use X?": es-x's `no-new-in-esnext` rules ban everything after ES2026, and a top-level `let`, `const` or `class` is banned because every script in a scene shares one global scope.
 
 `_` is lodash **3.9.3**, and the code depends on v3 signatures that lodash 4 changed: `_.find(list, "id", value)`, `_.findIndex(list, "id", value)`, `_.sum(list, "cost")`, `_.max(list, iteratee)`, and `_.omit(object, predicate)`. `$`, `ko`, `model`, `api`, `loc`, and `handlers` are also globals. Every scene shares one JS scope with stock code and other mods, which is why each file is a single IIFE.
 
@@ -97,4 +97,3 @@ The stock `tooltip:` binding runs `loc()` on its text and renders the result as 
 - **Observing decisions:** the director's state is not reachable from outside the closure. From the root panel, wrap `handlers["autocam.events"]`, `api.camera.lookAt` / `track`, and `api.select.unitsById` / `empty` to see what it does. `model.autocamTooltip()` in the options bar panel gives the current subject.
 - **Injecting an alert:** call the root `handlers["autocam.events"]` with `{damage: [], alerts: [{type, id, spec, army: <player id>, planet: <planet id>, location: [x, y, z]}]}`.
 - **Engine tracking needs real mouse input.** The engine refuses unit selection unless the mouse has recently moved over the game window. The exact rule is not known, and the ability can lapse again in an unattended window. A client driven without a mouse exercises only the fallback tracking. Do not assume which path ran: read the `engine` field of a `shot` log line's `left` object.
-- Check a behaviour change on both UI backends (`--ui-backend=coherent` selects the old one) while Coherent remains selectable. Use a separate profile (`--userdatadir`) for the Coherent run: alternating backends on one profile breaks the game's storage migration.
