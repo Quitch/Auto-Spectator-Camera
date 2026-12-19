@@ -239,4 +239,81 @@ describe("battles", () => {
       assert.ok(after >= 6000 && after < 7000, "cut after " + after);
     });
   });
+
+  describe("zone fatigue", () => {
+    const UP = [0, 400, 0];
+    const at = (game) => {
+      const location = game.lastLookAt().location;
+      if (location.x > 200) {
+        return "east";
+      }
+      return location.y > 200 ? "up" : "north";
+    };
+
+    it("moves on after 22 s from a critical battle to one just as big elsewhere", async () => {
+      const game = battleGame([
+        commander(11, 0, NORTH),
+        commander(21, 1, EAST),
+        ant(52, 1, NORTH),
+        ant(53, 0, EAST),
+      ]);
+      let shown = null;
+      let cut = Infinity;
+      for (let step = 0; step < 100 && cut === Infinity; step++) {
+        game.events({
+          damage: [
+            report(NORTH, 60, [hit(11, 0, 0.3, SPEC.commander), hit(52, 1)]),
+            report(EAST, 50, [hit(21, 1, 0.3, SPEC.commander), hit(53, 0)]),
+          ],
+        });
+        await game.advance(500);
+        if (shown === null) {
+          assert.equal(at(game), "north");
+          shown = game.clock.now();
+        } else if (at(game) === "east") {
+          cut = game.clock.now() - shown;
+        }
+      }
+      // North scores 1-3% higher, so a few seconds of fatigue put east ahead;
+      // the variety rule then cuts at the first tick of 22 s on screen.
+      assert.ok(cut >= 22000 && cut <= 22500, "cut after " + cut);
+    });
+
+    async function returnAfter(awaySeconds) {
+      const game = battleGame([
+        commander(11, 0, UP),
+        ant(51, 0, NORTH),
+        ant(52, 1, NORTH),
+        ant(53, 0, EAST),
+        ant(54, 1, EAST),
+      ]);
+      for (let step = 0; step < 80; step++) {
+        game.events({ damage: [report(NORTH, 50, [hit(51, 0), hit(52, 1)])] });
+        await game.advance(500);
+      }
+      await game.advance(awaySeconds * 1000);
+      assert.equal(at(game), "up");
+      for (let step = 0; step < 30; step++) {
+        game.events({
+          damage: [
+            report(NORTH, 30, [hit(51, 0), hit(52, 1)]),
+            report(EAST, 20, [hit(53, 0), hit(54, 1)]),
+          ],
+        });
+        await game.advance(500);
+        if (at(game) !== "up") {
+          return at(game);
+        }
+      }
+      return "up";
+    }
+
+    it("passes over a zone it has just watched for 40 s for a slightly smaller fight", async () => {
+      assert.equal(await returnAfter(25), "east");
+    });
+
+    it("lets that zone win again once its fatigue has decayed", async () => {
+      assert.equal(await returnAfter(200), "north");
+    });
+  });
 });
