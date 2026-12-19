@@ -1378,7 +1378,8 @@
       _.forEach(fatigue, function (seconds, key) {
         var decayed =
           seconds * Math.pow(0.5, elapsedSeconds / FATIGUE_HALF_LIFE_S);
-        if (decayed < 0.5) {
+        // Below one tick's worth, or a new entry is deleted before it is read.
+        if (decayed < 0.01) {
           delete fatigue[key];
         } else {
           fatigue[key] = decayed;
