@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Auto Spectator Camera is a **client mod** for Planetary Annihilation: TITANS. While the player spectates, it moves the main camera to the most interesting thing in the game and zooms to fit it. The game loads the JS directly at launch: there is no build step, bundler, or test harness. The mod adds only its own files under `ui/mods/` and shadows no stock file.
+Auto Spectator Camera is a **client mod** for Planetary Annihilation: TITANS. While the player spectates, it moves the main camera to the most interesting thing in the game and zooms to fit it. The game loads the JS directly at launch: there is no build step or bundler. The mod adds only its own files under `ui/mods/` and shadows no stock file.
 
 The checkout lives in the PA user data directory (`client_mods/Auto-Spectator-Camera`). The game install has its own `CLAUDE.md` covering base-game layout and the UI engine; read it before looking anything up in stock `ui/main/`.
 
@@ -15,20 +15,31 @@ The default branch is `develop`, and pull requests target it.
 ## Commands
 
 ```sh
-npm ci                    # tooling only; the mod itself has no dependencies
-npx eslint .              # lint (config in eslint.config.mjs)
-npx stylelint "**/*.css"  # CSS lint (config in .stylelintrc.json)
-npx prettier --check .    # format check
+npm ci                    # tooling and test libraries; the mod itself has no dependencies
+npm run verify            # lint, format check, and tests with an 80% line floor
+npm test                  # tests only
+npx stylelint "**/*.css"  # CSS lint (config in .stylelintrc.json); not part of verify
 npx prettier --write .    # format
 ```
 
 The tooling needs Node `^22.22.2 || ^24.15.0 || >=26.0.0`: that is stylelint's range, the narrowest in the lockfile. [.nvmrc](.nvmrc) names the version to use. On an older Node, `npm ci` prints `EBADENGINE` warnings and stylelint runs unsupported.
 
-All three checks are clean on `develop`, so any error is from the change in hand. Stylelint uses `stylelint-config-standard`, with one change: class names are lower case with `_` or `-` separators (`autocam_button`), to match the stock UI's naming.
+`npm run verify` and stylelint are clean on `develop`, so any error is from the change in hand. Stylelint uses `stylelint-config-standard`, with one change: class names are lower case with `_` or `-` separators (`autocam_button`), to match the stock UI's naming.
 
-The repo has no workflows. A pull request gets SonarCloud automatic analysis and CodeQL default setup.
+`.github/workflows/ci.yml` runs `npm run verify` on pushes to `develop` and `main` and on every pull request; it does not run stylelint. A pull request also gets SonarCloud automatic analysis, which shows no coverage, and CodeQL default setup.
 
-Verification is in game: enable the mod, start a local skirmish between AIs, and spectate it.
+## Testing
+
+[scripts/lib/scene-loader.js](scripts/lib/scene-loader.js) runs each script unchanged as its scene does: each test gets its own global scope with lodash 3.9.3 and knockout 3.5.1 (the versions PA ships). Objects a script builds belong to that scope's realm: pass them through `plain()` before `assert.deepEqual`. The helpers are under `scripts/lib/` because `node --test` runs every `.js` file under `test/`.
+
+- [fake-clock.js](scripts/lib/fake-clock.js) replaces `Date`, `setTimeout`, and `setInterval` in the scope. `advance(ms)` fires the timers in order and lets engine replies settle after each one.
+- [live-game.js](scripts/lib/live-game.js) fakes the root scene (`model`, `api.camera`, `api.select`, the world view, the holodecks, `handlers`, `localStorage`) over a small world of units. [panels.js](scripts/lib/panels.js) fakes the two child panels. Each fake names the stock file and line it copies. The `surface` and `air` preset widths and the camera's response to `zoom` are measurements taken in game when the mod was built; the `orbital` and `celestial` widths are placeholders.
+- Engine calls answer asynchronously. `engine.hold(name)` keeps the answers until `engine.release(name)`, which is how the tests reach the `epoch`, `cameraToken`, and scan timeout guards.
+- The director's state is in its closure, so a test sees only what the game sees: camera and selection calls, `autocam.query_state`, options bar messages, `localStorage`, and the diagnostic log lines.
+- Each script catches its own exceptions and logs them, so every test file fails a test after which `scriptErrors()` is not empty.
+- Coverage counts only the files a test loads. A new script with no test is left out of the 80% figure, not counted as 0%.
+
+The tests cannot show what the camera looks like or what the engine really sends. Check a behaviour change in game as well: enable the mod, start a local skirmish between AIs, and spectate it.
 
 ## Language constraint
 
@@ -89,7 +100,7 @@ The stock `tooltip:` binding runs `loc()` on its text and renders the result as 
 
 ## Keeping the README true
 
-[README.md](README.md) is the player-facing description and restates behaviour as numbers: the 20 second manual hold, the 6 and 22 second dwell limits, the 480 m resting width, the 600 m maximum, battles at 450 m or wider, the 4,000 metal project threshold, and the 12 second battle window. 480 m is `HOME_VIEW_WIDTH`, 600 m is `MAX_VIEW_WIDTH`, and 450 m is derived: `MIN_BATTLE_RADIUS` times `VIEW_WIDTH_PER_RADIUS`. It also documents every field of the diagnostic log lines written by `record()`. Change the README in the same commit as a constant or a log field it names.
+[README.md](README.md) is the player-facing description and restates behaviour as numbers: the 20 second manual hold, the 6 and 22 second dwell limits, the 480 m resting width, the 600 m maximum, battles at 450 m or wider, the 4,000 metal project threshold, and the 12 second battle window. 480 m is `HOME_VIEW_WIDTH`, 600 m is `MAX_VIEW_WIDTH`, and 450 m is derived: `MIN_BATTLE_RADIUS` times `VIEW_WIDTH_PER_RADIUS`. It also documents every field of the diagnostic log lines written by `record()`. Change the README in the same commit as a constant or a log field it names. The tests assert these numbers and every log field the README names, so such a change also fails a test until the test changes with it. The 480 m resting width is the exception: the tests check it only to within 15%, so a small change to `HOME_VIEW_WIDTH` still passes.
 
 ## Testing in game
 
