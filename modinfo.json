@@ -21,5 +21,6 @@
       "coui://ui/mods/com.quitch.qautospectatorcamera/toggle.css",
       "coui://ui/mods/com.quitch.qautospectatorcamera/toggle.js"
     ]
-  }
+  },
+  "dependencies": ["com.pa.quitch.mod-changelogs"]
 }
