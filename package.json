@@ -15,11 +15,11 @@
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-es-x": "^9.7.0",
     "eslint-plugin-lodash": "^8.1.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "knockout": "3.5.1",
     "lodash": "3.9.3",
-    "prettier": "^3.10.2",
-    "stylelint": "^18.2.0",
+    "prettier": "^3.10.3",
+    "stylelint": "^18.3.0",
     "stylelint-config-standard": "^41.1.0"
   }
 }
